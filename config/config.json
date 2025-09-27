@@ -1,0 +1,32 @@
+{
+  "game": {
+    "grid_width": 30,
+    "grid_height": 20,
+    "fps": 8,
+    "winning_score": 15,
+    "max_snakes": 4,
+    "initial_snake_length": 3
+  },
+  "ai": {
+    "default_algorithm": "a_star",
+    "minimax_depth": 3,
+    "a_star_weights": {
+      "food": 1.0,
+      "danger": 2.0,
+      "length": 0.5
+    }
+  },
+  "display": {
+    "cell_size": 20,
+    "show_grid": true,
+    "show_scores": true,
+    "show_ai_info": false
+  },
+  "snake_algorithms": [
+    "a_star",
+    "minimax",
+    "greedy",
+    "a_star"
+  ],
+  "AI_ALGORITHMS": ["a_star", "a_star", "a_star", "a_star"]
+}
