@@ -146,16 +146,19 @@ class GameRenderer:
         target_surface = self.small_font.render(target_text, True, COLORS['WHITE'])
         self.screen.blit(target_surface, (info_x, y_offset + 40))
         
-        # Instructions
+        # Instructions - move to right side to avoid overlap
         if not game.is_game_over():
             instructions = [
                 "SPACE: Pause/Resume",
                 "R: Restart Game",
                 "Q: Quit"
             ]
+            # Position instructions on the right side, below game info
+            instruction_x = WINDOW_WIDTH - 200
+            instruction_y = y_offset + 60  # Start below game info
             for i, instruction in enumerate(instructions):
                 inst_surface = self.small_font.render(instruction, True, COLORS['LIGHT_GRAY'])
-                self.screen.blit(inst_surface, (10, WINDOW_HEIGHT - 60 + i * 20))
+                self.screen.blit(inst_surface, (instruction_x, instruction_y + i * 15))
     
     def draw_game_over(self, winner):
         """
@@ -226,9 +229,9 @@ class GameApp:
         
         # Load configuration
         self.config = self.load_config()
-        
+        snake_algorithms = ['minimax', 'a_star', 'greedy', 'minimax']
         # Initialize game
-        self.game = Game(num_snakes=4)
+        self.game = Game(num_snakes=4, snake_algorithms=snake_algorithms)
         
         # Initialize renderer
         self.renderer = GameRenderer(self.screen)

@@ -230,11 +230,25 @@ class AIController:
         
         return best_move
     
+    def _random_move(self, safe_moves: List[str]) -> str:
+        """
+        Random movement algorithm
+        
+        Args:
+            safe_moves: List of safe moves
+            
+        Returns:
+            Random direction from safe moves
+        """
+        if not safe_moves:
+            return 'RIGHT'  # Default direction if no safe moves
+        return random.choice(safe_moves)
+    
     def _minimax(self, snake, other_snakes: List, food_pos: Tuple[int, int], 
                 depth: int, maximizing: bool, alpha: float, beta: float,
                 grid_width: int, grid_height: int) -> float:
         """
-        Minimax algorithm with alpha-beta pruning
+        Minimax algorithm with alpha-beta pruning for multi-snake environment
         
         Args:
             snake: Current snake state
@@ -250,46 +264,83 @@ class AIController:
         Returns:
             Evaluation score
         """
+        # Base case: depth reached or snake dead
         if depth == 0 or not snake.is_alive:
             return self._evaluate_position(snake, other_snakes, food_pos, grid_width, grid_height)
         
         if maximizing:
+            # Maximizing player: try to maximize our snake's score
             max_eval = float('-inf')
             safe_moves = snake.get_safe_moves(grid_width, grid_height, other_snakes)
             
             if not safe_moves:
+                # No safe moves available, evaluate current position
                 return self._evaluate_position(snake, other_snakes, food_pos, grid_width, grid_height)
             
             for move in safe_moves:
-                simulated_snake = self._simulate_snake_move(snake, move)
-                eval_score = self._minimax(
-                    simulated_snake, other_snakes, food_pos,
-                    depth - 1, False, alpha, beta, grid_width, grid_height
-                )
-                max_eval = max(max_eval, eval_score)
-                alpha = max(alpha, eval_score)
-                if beta <= alpha:
-                    break  # Alpha-beta pruning
+                try:
+                    simulated_snake = self._simulate_snake_move(snake, move)
+                    
+                    # Check if move leads to food
+                    grow = simulated_snake.get_head() == food_pos
+                    if grow:
+                        simulated_snake.score += 1
+                    
+                    eval_score = self._minimax(
+                        simulated_snake, other_snakes, food_pos,
+                        depth - 1, False, alpha, beta, grid_width, grid_height
+                    )
+                    max_eval = max(max_eval, eval_score)
+                    alpha = max(alpha, eval_score)
+                    
+                    if beta <= alpha:
+                        break  # Alpha-beta pruning
+                        
+                except Exception:
+                    # If simulation fails, skip this move
+                    continue
             
             return max_eval
         else:
+            # Minimizing player: simulate opponent moves that could hurt us
             min_eval = float('inf')
-            # Simulate opponent moves (simplified - just consider they want to minimize our score)
-            for other_snake in other_snakes:
-                if other_snake.id != snake.id and other_snake.is_alive:
-                    opponent_moves = other_snake.get_safe_moves(grid_width, grid_height, [snake] + other_snakes)
-                    if opponent_moves:
-                        for move in opponent_moves[:2]:  # Limit to 2 moves for performance
-                            simulated_opponent = self._simulate_snake_move(other_snake, move)
-                            updated_other_snakes = [s if s.id != other_snake.id else simulated_opponent for s in other_snakes]
-                            eval_score = self._minimax(
-                                snake, updated_other_snakes, food_pos,
-                                depth - 1, True, alpha, beta, grid_width, grid_height
-                            )
-                            min_eval = min(min_eval, eval_score)
-                            beta = min(beta, eval_score)
-                            if beta <= alpha:
-                                break  # Alpha-beta pruning
+            
+            # Consider the most threatening opponent moves
+            active_opponents = [s for s in other_snakes if s.is_alive and s.id != snake.id]
+            
+            if not active_opponents:
+                # No opponents, just evaluate current position
+                return self._evaluate_position(snake, other_snakes, food_pos, grid_width, grid_height)
+            
+            # Simulate moves of the closest/most threatening opponent
+            closest_opponent = min(active_opponents, 
+                                 key=lambda s: manhattan_distance(s.get_head(), snake.get_head()))
+            
+            opponent_moves = closest_opponent.get_safe_moves(grid_width, grid_height, [snake] + other_snakes)
+            
+            if not opponent_moves:
+                return self._evaluate_position(snake, other_snakes, food_pos, grid_width, grid_height)
+            
+            # Limit opponent moves to prevent exponential explosion
+            for move in opponent_moves[:3]:  # Consider only top 3 opponent moves
+                try:
+                    simulated_opponent = self._simulate_snake_move(closest_opponent, move)
+                    updated_other_snakes = [s if s.id != closest_opponent.id else simulated_opponent 
+                                          for s in other_snakes]
+                    
+                    eval_score = self._minimax(
+                        snake, updated_other_snakes, food_pos,
+                        depth - 1, True, alpha, beta, grid_width, grid_height
+                    )
+                    min_eval = min(min_eval, eval_score)
+                    beta = min(beta, eval_score)
+                    
+                    if beta <= alpha:
+                        break  # Alpha-beta pruning
+                        
+                except Exception:
+                    # If simulation fails, skip this move
+                    continue
             
             return min_eval if min_eval != float('inf') else self._evaluate_position(snake, other_snakes, food_pos, grid_width, grid_height)
     
@@ -304,10 +355,21 @@ class AIController:
         Returns:
             Simulated snake object
         """
-        # Create a copy of the snake
-        simulated = type(snake)(snake.id, snake.get_head(), snake.color, snake.algorithm)
+        # Import here to avoid circular imports
+        from .snake import Snake
+        
+        # Create a copy of the snake with correct constructor parameters
+        simulated = Snake(
+            snake_id=snake.id, 
+            start_pos=snake.get_head(), 
+            color=snake.color, 
+            algorithm=snake.algorithm
+        )
+        
+        # Copy the current state
         simulated.body = snake.body.copy()
         simulated.direction = direction
+        simulated.next_direction = direction
         simulated.score = snake.score
         simulated.is_alive = snake.is_alive
         
@@ -333,36 +395,65 @@ class AIController:
             Evaluation score
         """
         if not snake.is_alive:
-            return -1000.0
+            return -10000.0  # Heavily penalize death
         
         score = 0.0
         head_pos = snake.get_head()
         
-        # Score components
-        # 1. Distance to food (negative because closer is better)
+        # 1. Survival bonus (being alive is most important)
+        score += 1000.0
+        
+        # 2. Distance to food (PRIMARY OBJECTIVE - increased weight)
         food_distance = manhattan_distance(head_pos, food_pos)
-        score -= food_distance * 10.0
+        max_distance = grid_width + grid_height  # Normalize distance
+        normalized_food_distance = food_distance / max_distance
+        score -= normalized_food_distance * 800.0  # Increased from 200 to 800
         
-        # 2. Snake length advantage
-        score += len(snake.body) * 50.0
+        # 3. Snake length advantage (moderate reward)
+        score += len(snake.body) * 30.0  # Reduced from 100 to 30
         
-        # 3. Current score advantage
-        score += snake.score * 100.0
+        # 4. Score advantage (reduced to prevent excessive trapping)
+        score += snake.score * 150.0  # Reduced from 500 to 150
         
-        # 4. Safety (avoid danger)
+        # 5. Safety evaluation (avoid danger areas)
         danger = calculate_danger_score(head_pos, other_snakes, grid_width, grid_height)
-        score -= danger * 20.0
+        score -= danger * 50.0
         
-        # 5. Available space
+        # 6. Available space (mobility)
         safety = get_safe_zone_score(head_pos, other_snakes, grid_width, grid_height)
-        score += safety * 30.0
+        score += safety * 100.0
         
-        # 6. Central position bonus (control more territory)
+        # 7. Central position bonus (control territory)
         center_x, center_y = grid_width // 2, grid_height // 2
         center_distance = manhattan_distance(head_pos, (center_x, center_y))
-        max_distance = manhattan_distance((0, 0), (center_x, center_y))
-        centrality = 1.0 - (center_distance / max_distance)
-        score += centrality * 15.0
+        max_center_distance = manhattan_distance((0, 0), (center_x, center_y))
+        if max_center_distance > 0:
+            centrality = 1.0 - (center_distance / max_center_distance)
+            score += centrality * 25.0
+        
+        # 8. Food acquisition incentive (new - reward being closest to food)
+        closest_to_food = True
+        for other_snake in other_snakes:
+            if other_snake.is_alive:
+                other_food_distance = manhattan_distance(other_snake.get_head(), food_pos)
+                if other_food_distance < food_distance:
+                    closest_to_food = False
+                    break
+        
+        if closest_to_food:
+            score += 300.0  # Significant bonus for being closest to food
+        
+        # 9. Competitive advantage (moderate rewards)
+        for other_snake in other_snakes:
+            if other_snake.is_alive:
+                # Small bonus for being longer than opponents
+                length_advantage = len(snake.body) - len(other_snake.body)
+                score += length_advantage * 10.0  # Reduced from 20 to 10
+                
+                # Moderate bonus for being closer to food than opponents
+                other_food_distance = manhattan_distance(other_snake.get_head(), food_pos)
+                if food_distance < other_food_distance:
+                    score += 25.0  # Reduced from 50 to 25
         
         return score
 
